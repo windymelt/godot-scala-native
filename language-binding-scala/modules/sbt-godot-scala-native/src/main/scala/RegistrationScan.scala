@@ -412,6 +412,10 @@ object RegistrationScan {
       }
       .printSyntaxFor(dialects.Scala3)
 
+  private def inputPath(input: Input): String = input match {
+    case Input.VirtualFile(path, _) => path
+    case other                      => other.toString
+  }
 
   private def collectClasses(tree: Tree, pkg: String): Seq[ClassInfo] =
     tree match {
@@ -425,7 +429,7 @@ object RegistrationScan {
           ClassInfo(
             pkg = pkg,
             name = c.name.value,
-            location = s"${c.pos.input.syntax}:${c.pos.startLine + 1}",
+            location = s"${inputPath(c.pos.input)}:${c.pos.startLine + 1}",
             isCase = c.mods.exists(_.is[Mod.Case]),
             isAbstract = c.mods.exists(_.is[Mod.Abstract]),
             allParamsConstructible = c.ctor.paramss.forall(_.forall { p =>

@@ -209,20 +209,35 @@ the harness (32.6 s vs 30.4–31.6 s on 0.5.10). Republishing the plugin under t
 same version does NOT re-resolve harness's meta-build deps — `rm -rf
 harness-scala/project/target` after changing the plugin's dependencies.
 
+## sbt 1 / sbt 2 cross-build of the plugin
+- `crossScalaVersions` = 2.12 (sbt 1.x, Scala Native 0.5.10) and 3 (sbt 2.x, Scala Native
+  0.5.11). `sbt +sbtGodotPlugin/test`, `sbt +sbtGodotPlugin/publishLocal`; without `+` only
+  the sbt 1 build is tested/published.
+- Shared code uses `sbtcompat.PluginCompat` (sbt2-compat) for file references and
+  `Def.uncached`. Everything else that differs is `SbtCompat`, one file per version in
+  `src/main/scala-2.12/` and `src/main/scala-3/`.
+- sbt 2 caches task results and skips the body on a hit, so every task here that writes files
+  is wrapped in `Def.uncached`.
+- `snpatch/` is sbt 1 only.
+- **Don't move sbt 2 to Scala Native 0.5.13+ without fixing `@exported` entry**: from 0.5.13
+  every call from Godot into Scala attaches and detaches the thread
+  (`scalanative_enter_managed_automatic`, `externalThreads.c`). With 0.5.14 `memory_verify.gd`
+  fails: `@func call` and `_process` 1344 B and ~97 us per call instead of 0 B and ~90 ns.
+
 ## Incremental native codegen: patched in the plugin (Scala Native 0.5.10)
 Upstream (0.5.10–main, unreported) numbers classes by iterating
 `linker.Class.subclasses`, a `mutable.Set` with identity hashCodes, so ids differ
 every JVM run; type tests are lowered to id-range compares *before*
 `IncrementalCodeGenContext` hashes each source dir → every dir looked changed →
 all `.ll` regenerated + recompiled. **Fix shipped**:
-`modules/sbt-godot-scala-native/src/main/scala/snpatch/Metadata.scala`, a copy
+`modules/sbt-godot-scala-native/src/main/scala-2.12/snpatch/Metadata.scala`, a copy
 of 0.5.10 `codegen/Metadata.scala` with `sortBy(_.name.mangle)` on subclasses
 (and traits — no measured effect, trait order was already stable). It shadows
 the toolchain class because the plugin jar precedes `tools_2.12` on the
 consumer's meta-build classpath (verified on harness). A class compiled into
 `harness-scala/project/` does NOT shadow it (separate classloader layer).
 - **On every Scala Native bump: re-copy the new `Metadata.scala`, re-apply the
-  sort, update `PatchedScalaNativeVersion`** in `GodotScalaNativePlugin`, which
+  sort, update `PatchedScalaNativeVersion`** in the sbt 1 `SbtCompat`, which
   warns when the classpath version differs.
 - Verify it is active: two `rm target/scala-3.8.1/native/build-checksum` +
   `godotBuild` runs with `set Compile/nativeLink/logLevel := Level.Debug` →

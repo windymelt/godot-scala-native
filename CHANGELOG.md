@@ -11,6 +11,17 @@ its tag is pushed.
 
 ## [Unreleased]
 
+### Added
+- The sbt plugin supports sbt 2.x (2.1.0 or newer) next to sbt 1.x, with the same `addSbtPlugin`
+  line. On sbt 2 it uses Scala Native 0.5.11 and does not include the incremental-build patches,
+  so a rebuild recompiles more native code: on the harness project, compiling to native code after
+  a one-line edit takes 7.0 s instead of 0.2 s.
+
+### Changed
+- This repo's `language-binding-scala` build runs on sbt 1.13.1, which can cross-build plugins for
+  sbt 2. `sbt publishLocal` publishes the sbt 1 plugin; use `sbt +sbtGodotPlugin/publishLocal`
+  for both.
+
 ## [0.1.12] — 2026-10-30
 
 ### Added

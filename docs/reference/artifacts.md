@@ -92,8 +92,9 @@ No code changes are needed. Two new defaults can affect a project:
    dependency that is not a godot-library uses engine classes your own code
    never names, add `godotTrimEngineClasses := false`.
 
-Don't override the `sbt-scala-native` version: the plugin ships patches for
-Scala Native 0.5.10 and warns if another version is on the build classpath.
+Don't override the `sbt-scala-native` version: on sbt 1.x the plugin ships
+patches for Scala Native 0.5.10 and warns if another version is on the build
+classpath.
 
 ### From 0.1.8 to 0.1.9
 

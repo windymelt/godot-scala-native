@@ -4,7 +4,8 @@ import sbt._
 import sbt.Keys._
 import sbt.nio.Keys.watchTriggers
 import sbt.nio.file.{**, Glob}
-import scala.scalanative.sbtplugin.{ScalaNativeCrossVersion, ScalaNativePlugin}
+import sbtcompat.PluginCompat.{toFile, toFiles, DefOps}
+import scala.scalanative.sbtplugin.ScalaNativePlugin
 import scala.scalanative.sbtplugin.ScalaNativePlugin.autoImport._
 import scala.scalanative.build.{BuildTarget, Mode}
 
@@ -86,13 +87,6 @@ object GodotScalaNativePlugin extends AutoPlugin {
 
   import autoImport._
 
-  /** The Scala Native version `snpatch/Metadata.scala` was copied from. Must
-    * equal the `sbt-scala-native` version in language-binding-scala/build.sbt. */
-  private val PatchedScalaNativeVersion = "0.5.10"
-
-  /** Read by snpatch/Metadata (`Metadata.LastPackagesProperty`). */
-  private val SnPatchLastPackagesProperty = "godot.scalanative.lastPackages"
-
   /** Resolves the mandatory [[autoImport.godotProjectDir]], failing the task
     * (not project load) with an actionable message when it is unset. */
   private def requireGodotDir(opt: Option[File]): File =
@@ -121,19 +115,20 @@ object GodotScalaNativePlugin extends AutoPlugin {
     godotInputActions         := true,
     godotActionsObject        := "Actions",
 
-    // The binding artifact. `.cross(ScalaNativeCrossVersion.binary)` applies the
-    // Scala Native platform suffix (e.g. `_native0.5_3`) — this is exactly what
-    // `%%%` expands to, without needing sbt-platform-deps on the plugin's
-    // classpath. The version is the plugin's own version, embedded at
-    // plugin-build time (see GodotScalaNativeBuildInfo), so the plugin and the
-    // binding it pulls in are always released together.
+    // The binding artifact, with the Scala Native platform suffix. The version
+    // is the plugin's own version, embedded at plugin-build time (see
+    // GodotScalaNativeBuildInfo), so the plugin and the binding it pulls in are
+    // always released together.
     // Released binding artifacts are served by JitPack; during local
     // co-development the version is instead found in the local ivy repo
     // (publishLocal), which is consulted first, so this resolver is inert then.
     resolvers += "jitpack" at "https://jitpack.io",
     libraryDependencies +=
-      ("com.github.optical002.godot-scala-native" % "scala-native-gdextension" % GodotScalaNativeBuildInfo.version)
-        .cross(ScalaNativeCrossVersion.binary),
+      SbtCompat.nativeModule(
+        "com.github.optical002.godot-scala-native",
+        "scala-native-gdextension",
+        GodotScalaNativeBuildInfo.version
+      ),
 
     // A dynamic library (.so/.dylib/.dll) Godot can dlopen, built with the
     // Boehm GC in single-threaded mode:
@@ -149,7 +144,7 @@ object GodotScalaNativePlugin extends AutoPlugin {
     //   Native's optimizer (inlining, devirtualization, box elimination),
     //   which the binding's allocation-free hot path relies on; debug skips it
     //   for the quickest link during hot-reload iteration.
-    nativeConfig := {
+    nativeConfig := Def.uncached {
       val c = nativeConfig.value
       val mode = godotNativeMode.value match {
         case "debug"       => Mode.debug
@@ -176,18 +171,12 @@ object GodotScalaNativePlugin extends AutoPlugin {
     // published sources are available to the auto-registration scan below.
     transitiveClassifiers := Seq("sources"),
 
-    Compile / sourceGenerators += Def.task {
+    Compile / sourceGenerators += Def.task(Def.uncached {
       val log    = streams.value.log
-      // The bundled Metadata patch (snpatch/Metadata.scala) is a copy of one
-      // exact toolchain version; on any other version it may break nativeLink.
-      if (scala.scalanative.nir.Versions.current != PatchedScalaNativeVersion)
-        log.warn(
-          s"[godot] Scala Native ${scala.scalanative.nir.Versions.current} on the build " +
-            s"classpath, but the bundled toolchain patch targets $PatchedScalaNativeVersion. " +
-            "Remove any sbt-scala-native override, or nativeLink may fail."
-        )
+      SbtCompat.checkToolchain(log)
       val srcDir = (Compile / scalaSource).value
-      val cpFiles = (Compile / dependencyClasspath).value.files
+      implicit val conv: xsbti.FileConverter = fileConverter.value
+      val cpFiles = toFiles((Compile / dependencyClasspath).value)
       // Engine base-class names come from the binding's `engine-classes.txt`
       // resource on the classpath — no path into the binding's sources.
       var lapT = System.nanoTime()
@@ -290,22 +279,16 @@ object GodotScalaNativePlugin extends AutoPlugin {
       )
       lap("scan + res")
       IO.write(outFile, scan.source)
-      // Tell the patched toolchain Metadata (snpatch) which classes are the
-      // project's own, so it numbers them last: adding a class or lambda then
-      // shifts only the project's ids, not the whole program's. The generated
-      // sources live in `game`. Ordering only — never affects correctness.
-      System.setProperty(
-        SnPatchLastPackagesProperty,
-        (scan.localPackages + "game").toSeq.sorted.mkString(",")
-      )
+      // The generated sources live in `game`.
+      SbtCompat.setProjectPackages(scan.localPackages + "game")
       log.info(s"[auto-register] generated $outFile")
       outFile +: resOut
-    }.taskValue,
+    }).taskValue,
 
     // Typed Input Map (ActionScan): `game.Actions` from project.godot's `[input]`
     // section plus the built-in ui_* actions. Skipped when disabled or when no
     // Godot project is configured. Written only when the text changes.
-    Compile / sourceGenerators += Def.task {
+    Compile / sourceGenerators += Def.task(Def.uncached {
       val log     = streams.value.log
       val name    = godotActionsObject.value
       val outFile = (Compile / sourceManaged).value / "game" / s"$name.scala"
@@ -323,7 +306,7 @@ object GodotScalaNativePlugin extends AutoPlugin {
           IO.delete(outFile)
           Seq.empty
       }
-    }.taskValue,
+    }).taskValue,
 
     // `~godotBuild` (the editor addon's watch) also reruns when the asset set or
     // headers change, so `Res` follows the Godot project. Only files whose change
@@ -349,7 +332,7 @@ object GodotScalaNativePlugin extends AutoPlugin {
     // generated entry point); library names derive from `godotLibName`, so the
     // manifest and the file `godotBuild` drops into `lib/` never drift. Written
     // only when the content changes, to avoid spurious editor file-watch churn.
-    godotManifest := {
+    godotManifest := Def.uncached {
       val log = streams.value.log
       val out = requireGodotDir(godotProjectDir.?.value) / godotManifestName.value
       val content = GodotManifest.render(
@@ -365,8 +348,9 @@ object GodotScalaNativePlugin extends AutoPlugin {
       out
     },
 
-    godotBuild := {
-      val libFile = (Compile / nativeLink).value
+    godotBuild := Def.uncached {
+      implicit val conv: xsbti.FileConverter = fileConverter.value
+      val libFile = toFile((Compile / nativeLink).value)
       val log     = streams.value.log
       val cache   = streams.value.cacheDirectory
       // Refresh the manifest alongside the library so the two always agree.

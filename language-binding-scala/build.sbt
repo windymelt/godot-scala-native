@@ -1,4 +1,7 @@
 lazy val scalaVersionStr = "3.8.1"
+// Scala versions the sbt plugin is built with: sbt 1.x and sbt 2.x.
+lazy val pluginScala212 = "2.12.21"
+lazy val pluginScala3   = "3.9.0"
 lazy val regenerate =
   taskKey[Unit]("Regenerates the GDExtension bindings from the JSON API")
 
@@ -152,8 +155,8 @@ lazy val gdext =
     )
 
 // The sbt plugin that downstream game projects apply (see ../harness-scala).
-// Pure JVM (Scala 2.12, sbt 1.x) — it must NOT depend on `gdext` (Scala 3.8 /
-// Scala Native). It ships RegistrationScan + the GodotScalaNativePlugin
+// Pure JVM (Scala 2.12 for sbt 1.x, Scala 3 for sbt 2.x) — it must NOT depend
+// on `gdext` (Scala 3.8 / Scala Native). It ships RegistrationScan + the GodotScalaNativePlugin
 // AutoPlugin (the build machinery formerly hand-carried by each consumer) and
 // brings sbt-scala-native transitively, so a consumer adds a single
 // `addSbtPlugin` line. Published alongside `gdext` under the same version.
@@ -162,8 +165,15 @@ lazy val sbtGodotPlugin =
     .enablePlugins(SbtPlugin)
     .settings(
       name := "sbt-godot-scala-native",
-      // sbt 1.9.x runs on Scala 2.12.
-      scalaVersion := "2.12.20",
+      scalaVersion       := pluginScala212,
+      crossScalaVersions := Seq(pluginScala212, pluginScala3),
+      // The oldest sbt each build of the plugin supports.
+      pluginCrossBuild / sbtVersion := {
+        scalaBinaryVersion.value match {
+          case "2.12" => "1.9.7"
+          case _      => "2.1.0"
+        }
+      },
       // Publish with the fully cross-versioned artifact filename
       // (`sbt-godot-scala-native_2.12_1.0-<ver>.jar`) so it matches the Maven
       // coordinate path. The legacy (default) style names the file with the bare
@@ -175,9 +185,20 @@ lazy val sbtGodotPlugin =
       // Depend on sbt-scala-native so `ScalaNativePlugin` / `nativeConfig` /
       // `%%%` are available to compile this plugin and, transitively, to the
       // consuming build (no extra addSbtPlugin line downstream).
-      addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.10"),
+      // sbt 1 stays on the version `snpatch/` was copied from; sbt 2 builds of
+      // sbt-scala-native start at 0.5.11.
+      libraryDependencies += Defaults.sbtPluginExtra(
+        "org.scala-native" % "sbt-scala-native" % (scalaBinaryVersion.value match {
+          case "2.12" => "0.5.10"
+          case _      => "0.5.11"
+        }),
+        (pluginCrossBuild / sbtBinaryVersion).value,
+        (pluginCrossBuild / scalaBinaryVersion).value
+      ),
+      // One API over the sbt 1 / sbt 2 differences (file references, caching).
+      addSbtPlugin("com.github.sbt" % "sbt2-compat" % "0.2.0"),
       // scalameta parses game sources in RegistrationScan.
-      libraryDependencies += "org.scalameta" %% "scalameta" % "4.9.9",
+      libraryDependencies += "org.scalameta" %% "scalameta" % "4.17.4",
       // Unit tests for the pure generators (ResScan).
       libraryDependencies += "org.scalameta" %% "munit" % "1.0.1" % Test,
       // Embed this build's version so the plugin pulls the matching `gdext`.

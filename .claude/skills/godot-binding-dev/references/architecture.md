@@ -18,7 +18,7 @@ The repo root is a workspace, **not** an sbt build. Top level:
   generators (run via `sbt igen/regenerate` from `language-binding-scala/`).
   `publish / skip := true`.
 - **`sbtGodotPlugin`** — `language-binding-scala/modules/sbt-godot-scala-native`.
-  A **pure-JVM sbt plugin** (Scala 2.12, `enablePlugins(SbtPlugin)`) — NOT a
+  A **pure-JVM sbt plugin** (Scala 2.12 for sbt 1.x, Scala 3 for sbt 2.x, `enablePlugins(SbtPlugin)`) — NOT a
   Scala Native module and does NOT depend on `gdext`. Published alongside `gdext`
   (same version). Ships `RegistrationScan` + the `GodotScalaNativePlugin`
   AutoPlugin (all the build machinery a consumer used to hand-carry); brings
@@ -175,14 +175,14 @@ interface table + library handle.
 ## Publishing (JitPack)
 Both artifacts (`gdext` = a normal Scala Native NIR jar, cross-suffix
 `_native0.5_3`, no per-OS binaries — consumers link native code at their own
-build via `%%%`; and the sbt plugin, `_2.12_1.0` Maven-style layout via
+build via `%%%`; and the sbt plugin, `_2.12_1.0` / `_sbt2_3` Maven-style layout via
 `sbtPluginPublishLegacyMavenStyle := false`) are served by **JitPack** under
 group **`com.github.optical002.godot-scala-native`**. `organization` in
 `build.sbt` is set to exactly that group so `publishLocal` yields the same
 coordinates (dev version `0.1.12`; last release tag `0.1.11`).
 Release flow: push a **plain semver tag** (`0.1.1`, no `v` prefix — the tag IS
 the version) → JitPack builds on demand via repo-root `jitpack.yml`
-(`cd language-binding-scala && sbt gdext/publishM2 sbtGodotPlugin/publishM2`;
+(`cd language-binding-scala && sbt gdext/publishM2 +sbtGodotPlugin/publishM2`;
 JitPack exports `VERSION=<tag>`, which `ThisBuild / version` reads). No CI
 workflow, no signing, no secrets. Trigger/inspect a build:
 `https://jitpack.io/#optical002/godot-scala-native` or

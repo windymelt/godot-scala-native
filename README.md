@@ -33,7 +33,7 @@ dynamic library, so a native toolchain is required in addition to the JVM one:
 | Dependency | Required version | Purpose |
 |------------|------------------|---------|
 | **JDK** | **17** (Temurin) | Runs sbt / the Scala toolchain. |
-| **sbt** | launcher (project pins `1.9.7`) | Build tool; the launcher self-fetches the pinned sbt. |
+| **sbt** | launcher (each build pins its own version) | Build tool; the launcher self-fetches the pinned sbt. |
 | **LLVM / Clang** | **≥ 16** | Scala Native compiles through LLVM/Clang. |
 | **C/C++ build tools** | Linux: `clang`+`lld` · macOS: Xcode CLT · **Windows: VS 2022 "Desktop development with C++"** | System toolchain Scala Native links against. |
 | **Boehm GC** (`libgc` + `gc.h`, a.k.a. bdwgc) | any recent | The extension links `GC.boehm` (`-lgc`); the header/lib must be on clang's search path. |

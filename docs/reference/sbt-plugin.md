@@ -16,6 +16,8 @@ lazy val game = (project in file("."))
   )
 ```
 
+The same line works on sbt 1.x (1.9.7 or newer) and sbt 2.x (2.1.0 or newer).
+
 The plugin must be enabled explicitly. It requires and enables Scala Native's
 `ScalaNativePlugin`.
 
