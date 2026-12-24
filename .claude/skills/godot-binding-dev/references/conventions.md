@@ -218,26 +218,35 @@ harness-scala/project/target` after changing the plugin's dependencies.
   `src/main/scala-2.12/` and `src/main/scala-3/`.
 - sbt 2 caches task results and skips the body on a hit, so every task here that writes files
   is wrapped in `Def.uncached`.
-- `snpatch/` is sbt 1 only.
-- **Don't move sbt 2 to Scala Native 0.5.13+ without fixing `@exported` entry**: from 0.5.13
-  every call from Godot into Scala attaches and detaches the thread
+- `snpatch/` is shared: its six files are identical in Scala Native 0.5.10 and 0.5.11.
+- sbt 2 restores cached class directories as links into its read-only cache. Scala Native
+  0.5.11 then fails with `AccessDeniedException` on a `.nir` file (edit, undo, edit again), so
+  `SbtCompat.settings` (Scala 3) registers `.nir` files with Zinc. Scala Native 0.5.13+ does
+  this itself: drop ours when upgrading.
+- **Scala Native 0.5.13+ needs a multithreading decision first**: from 0.5.13, with
+  multithreading off, every call from Godot into Scala attaches and detaches the thread
   (`scalanative_enter_managed_automatic`, `externalThreads.c`). With 0.5.14 `memory_verify.gd`
   fails: `@func call` and `_process` 1344 B and ~97 us per call instead of 0 B and ~90 ns.
+  There is no option to turn this off. Two ways around it, both 0 B and ~90-118 ns on 0.5.14:
+  - `withMultithreading(true)`: the thread stays attached between calls. All verify scripts pass
+    on Linux; the crash that made the plugin force it off was on Windows, not retested.
+  - Keep one managed scope open from C around the extension's lifetime. A call into Scala from
+    any other thread then blocks forever.
 
-## Incremental native codegen: patched in the plugin (Scala Native 0.5.10)
+## Incremental native codegen: patched in the plugin (Scala Native 0.5.10, 0.5.11)
 Upstream (0.5.10–main, unreported) numbers classes by iterating
 `linker.Class.subclasses`, a `mutable.Set` with identity hashCodes, so ids differ
 every JVM run; type tests are lowered to id-range compares *before*
 `IncrementalCodeGenContext` hashes each source dir → every dir looked changed →
 all `.ll` regenerated + recompiled. **Fix shipped**:
-`modules/sbt-godot-scala-native/src/main/scala-2.12/snpatch/Metadata.scala`, a copy
+`modules/sbt-godot-scala-native/src/main/scala/snpatch/Metadata.scala`, a copy
 of 0.5.10 `codegen/Metadata.scala` with `sortBy(_.name.mangle)` on subclasses
 (and traits — no measured effect, trait order was already stable). It shadows
-the toolchain class because the plugin jar precedes `tools_2.12` on the
-consumer's meta-build classpath (verified on harness). A class compiled into
+the toolchain class because the plugin jar precedes the tools jar on the
+consumer's meta-build classpath (verified on harness, sbt 1 and sbt 2). A class compiled into
 `harness-scala/project/` does NOT shadow it (separate classloader layer).
 - **On every Scala Native bump: re-copy the new `Metadata.scala`, re-apply the
-  sort, update `PatchedScalaNativeVersion`** in the sbt 1 `SbtCompat`, which
+  sort, update `PatchedScalaNativeVersions`** in `GodotScalaNativePlugin`, which
   warns when the classpath version differs.
 - Verify it is active: two `rm target/scala-3.8.1/native/build-checksum` +
   `godotBuild` runs with `set Compile/nativeLink/logLevel := Level.Debug` →

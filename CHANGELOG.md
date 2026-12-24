@@ -13,9 +13,7 @@ its tag is pushed.
 
 ### Added
 - The sbt plugin supports sbt 2.x (2.1.0 or newer) next to sbt 1.x, with the same `addSbtPlugin`
-  line. On sbt 2 it uses Scala Native 0.5.11 and does not include the incremental-build patches,
-  so a rebuild recompiles more native code: on the harness project, compiling to native code after
-  a one-line edit takes 7.0 s instead of 0.2 s.
+  line. On sbt 2 it uses Scala Native 0.5.11.
 
 ### Changed
 - This repo's `language-binding-scala` build runs on sbt 1.13.1, which can cross-build plugins for

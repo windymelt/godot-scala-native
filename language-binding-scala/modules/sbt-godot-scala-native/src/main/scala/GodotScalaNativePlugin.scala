@@ -87,6 +87,14 @@ object GodotScalaNativePlugin extends AutoPlugin {
 
   import autoImport._
 
+  /** The Scala Native versions the files in `snpatch/` match: they were copied
+    * from 0.5.10, and 0.5.11 has the same sources. Must cover the
+    * `sbt-scala-native` versions in language-binding-scala/build.sbt. */
+  private val PatchedScalaNativeVersions = Set("0.5.10", "0.5.11")
+
+  /** Read by snpatch/Metadata (`Metadata.LastPackagesProperty`). */
+  private val SnPatchLastPackagesProperty = "godot.scalanative.lastPackages"
+
   /** Resolves the mandatory [[autoImport.godotProjectDir]], failing the task
     * (not project load) with an actionable message when it is unset. */
   private def requireGodotDir(opt: Option[File]): File =
@@ -173,7 +181,14 @@ object GodotScalaNativePlugin extends AutoPlugin {
 
     Compile / sourceGenerators += Def.task(Def.uncached {
       val log    = streams.value.log
-      SbtCompat.checkToolchain(log)
+      // The bundled toolchain patch (snpatch/) is a copy of exact toolchain
+      // versions; on any other version it may break nativeLink.
+      if (!PatchedScalaNativeVersions(scala.scalanative.nir.Versions.current))
+        log.warn(
+          s"[godot] Scala Native ${scala.scalanative.nir.Versions.current} on the build " +
+            s"classpath, but the bundled toolchain patch targets ${PatchedScalaNativeVersions.toSeq.sorted.mkString(", ")}. " +
+            "Remove any sbt-scala-native override, or nativeLink may fail."
+        )
       val srcDir = (Compile / scalaSource).value
       implicit val conv: xsbti.FileConverter = fileConverter.value
       val cpFiles = toFiles((Compile / dependencyClasspath).value)
@@ -279,8 +294,14 @@ object GodotScalaNativePlugin extends AutoPlugin {
       )
       lap("scan + res")
       IO.write(outFile, scan.source)
-      // The generated sources live in `game`.
-      SbtCompat.setProjectPackages(scan.localPackages + "game")
+      // Tell the patched toolchain Metadata (snpatch) which classes are the
+      // project's own, so it numbers them last: adding a class or lambda then
+      // shifts only the project's ids, not the whole program's. The generated
+      // sources live in `game`. Ordering only — never affects correctness.
+      System.setProperty(
+        SnPatchLastPackagesProperty,
+        (scan.localPackages + "game").toSeq.sorted.mkString(",")
+      )
       log.info(s"[auto-register] generated $outFile")
       outFile +: resOut
     }).taskValue,
@@ -410,5 +431,5 @@ object GodotScalaNativePlugin extends AutoPlugin {
       // differs from the bundled one.
       AddonInstall.install(godotDir, baseDirectory.value, log)
     }
-  )
+  ) ++ SbtCompat.settings
 }

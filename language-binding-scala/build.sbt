@@ -185,8 +185,9 @@ lazy val sbtGodotPlugin =
       // Depend on sbt-scala-native so `ScalaNativePlugin` / `nativeConfig` /
       // `%%%` are available to compile this plugin and, transitively, to the
       // consuming build (no extra addSbtPlugin line downstream).
-      // sbt 1 stays on the version `snpatch/` was copied from; sbt 2 builds of
-      // sbt-scala-native start at 0.5.11.
+      // `snpatch/` replaces toolchain classes, so only versions with the same
+      // sources work (PatchedScalaNativeVersions in GodotScalaNativePlugin).
+      // sbt 2 builds of sbt-scala-native start at 0.5.11.
       libraryDependencies += Defaults.sbtPluginExtra(
         "org.scala-native" % "sbt-scala-native" % (scalaBinaryVersion.value match {
           case "2.12" => "0.5.10"
